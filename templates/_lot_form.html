@@ -1,0 +1,14 @@
+<form method="post" class="panel narrow" style="max-width: 640px">
+  <label class="field"><span class="field-label">Location name</span><input class="input" name="prime_location_name" value="{{ lot['prime_location_name'] or '' }}" required placeholder="e.g. Andheri Station East"></label>
+  <label class="field"><span class="field-label">Address</span><input class="input" name="address" value="{{ lot['Address'] or lot['address'] or '' }}" required></label>
+  <div class="form-row">
+    <label class="field"><span class="field-label">Pincode</span><input class="input num" type="number" name="pincode" value="{{ lot['Pincode'] or lot['pincode'] or '' }}" required></label>
+    <label class="field"><span class="field-label">Price per hour (₹)</span><input class="input num" type="number" min="1" name="price" value="{{ lot['Price'] or lot['price'] or '' }}" required></label>
+    <label class="field"><span class="field-label">Number of spots</span><input class="input num" type="number" min="1" max="500" name="max_spots" value="{{ lot['maximum_number_of_spots'] or lot['max_spots'] or '' }}" required></label>
+  </div>
+  {% if note %}<p class="field-hint" style="margin-top: -4px">{{ note }}</p>{% endif %}
+  <div class="actions" style="margin-top: 8px">
+    <button class="btn btn-primary" type="submit">{{ submit }}</button>
+    <a href="/admin/dashboard" class="btn btn-secondary">Cancel</a>
+  </div>
+</form>
