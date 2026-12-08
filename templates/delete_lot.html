@@ -1,0 +1,18 @@
+{% extends 'base.html' %}
+{% block title %}Delete lot{% endblock %}
+{% block eyebrow %}Lot {{ lot['id'] }}{% endblock %}
+{% block heading %}Delete lot{% endblock %}
+{% block content %}
+<div class="panel narrow">
+  {% if occupied %}
+  <p style="margin-top: 0"><strong>{{ lot['prime_location_name'] }}</strong> has {{ occupied }} taken {{ 'spot' if occupied == 1 else 'spots' }}. You can delete it once every car has left.</p>
+  <a href="/admin/dashboard" class="btn btn-secondary">Back to lots</a>
+  {% else %}
+  <p style="margin-top: 0">Delete <strong>{{ lot['prime_location_name'] }}</strong> and its <span class="num">{{ lot['maximum_number_of_spots'] }}</span> spots? Its booking history is deleted too. This cannot be undone.</p>
+  <form method="post" class="actions">
+    <button class="btn btn-danger" type="submit">Delete lot</button>
+    <a href="/admin/dashboard" class="btn btn-secondary">Keep it</a>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}

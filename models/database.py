@@ -1,12 +1,19 @@
-import sqlite3
 import os
+import sqlite3
 
-def createdatabase():
-    if os.path.exists("data/parking.db"):
+from werkzeug.security import generate_password_hash
+
+DEFAULT_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'data', 'parking.db')
+
+
+def createdatabase(path=DEFAULT_PATH):
+    """Create the schema and the admin account. Does nothing if the database exists."""
+    if os.path.exists(path):
         print('path already exists')
         return
-    conn=sqlite3.connect("data/parking.db")
-    c=conn.cursor()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    conn = sqlite3.connect(path)
+    c = conn.cursor()
 
     c.execute("""CREATE TABLE USERS(
               id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -26,14 +33,14 @@ def createdatabase():
               Pincode INTEGER NOT NULL,
               maximum_number_of_spots INTEGER NOT NULL)
               """)
-    
+
     c.execute("""CREATE TABLE Parking_spot(
               id INTEGER PRIMARY KEY AUTOINCREMENT,
               lot_id INTEGER NOT NULL,
               status TEXT CHECK(status in ('A','O')) DEFAULT 'A',
               FOREIGN KEY (lot_id) REFERENCES Parking_lot(id))
               """)
-    
+
     c.execute("""CREATE TABLE Reserve_parking_spot(
               id INTEGER PRIMARY KEY AUTOINCREMENT,
               spot_id INTEGER NOT NULL,
@@ -46,14 +53,15 @@ def createdatabase():
               FOREIGN KEY (user_id) REFERENCES USERS(id)
               )
               """)
-    
-    c.execute("""INSERT INTO USERS (Full_name,Email_id,Password,Address,Pincode,role) VALUES ('ADMIN','ADMIN@gmail.com','ADMIN123','ADMINS HOME',000000,'admin' )""")
+
+    # The admin password is stored hashed; set ADMIN_PASSWORD to choose it.
+    c.execute("INSERT INTO USERS (Full_name,Email_id,Password,Address,Pincode,role) VALUES (?,?,?,?,?,?)",
+              ('ADMIN', 'ADMIN@gmail.com', generate_password_hash(os.getenv('ADMIN_PASSWORD', 'ADMIN123')), 'ADMINS HOME', 0, 'admin'))
 
     conn.commit()
     conn.close()
     print('everything is good')
-    
 
 
-if __name__=='__main__':
+if __name__ == '__main__':
     createdatabase()

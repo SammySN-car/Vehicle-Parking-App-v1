@@ -3,3 +3,5 @@ __pycache__/
 *.pyc
 data/parking.db
 static/*.png
+.venv/
+.pytest_cache/
