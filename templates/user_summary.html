@@ -1,35 +1,26 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>User Summary</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="/static/styles.css">
-</head>
-<body>
-    <nav class="navbar navbar-expand-lg navbar-dark bg-primary">
-        <div class="container-fluid">
-            <a class="navbar-brand" href="/user/dashboard">User Dashboard</a>
-            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav" aria-controls="navbarNav" aria-expanded="false" aria-label="Toggle navigation">
-                <span class="navbar-toggler-icon"></span>
-            </button>
-            <div class="collapse navbar-collapse" id="navbarNav">
-                <ul class="navbar-nav">
-                    <li class="nav-item"><a class="nav-link" href="/user/summary">Summary</a></li>
-                    <li class="nav-item"><a class="nav-link" href="/logout">Logout</a></li>
-                    <li class="nav-item"><a class="nav-link" href="/{{ session['role'] }}/edit_profile">Edit Profile</a></li>
-                </ul>
-            </div>
-        </div>
-    </nav>
-    <div class="container mt-5">
-        <h2 class="text-center mb-4">Summary Chart</h2>
-        {% if show_bar %}
-        <div class="text-center">
-            <img src="/static/userbar.png" alt="User Summary Chart" class="img-fluid rounded shadow">
-        </div>
-        {% endif %}
-    </div>
-</body>
-</html>
+{% extends 'base.html' %}
+{% block title %}My summary{% endblock %}
+{% block eyebrow %}Driver{% endblock %}
+{% block heading %}My summary{% endblock %}
+{% block lead %}<p class="page-lead">Where you've parked, counting finished bookings.</p>{% endblock %}
+{% block content %}
+{% if not rows %}
+<div class="panel empty"><strong>No finished bookings yet</strong>Release a spot after parking and it shows up here.</div>
+{% else %}
+<dl class="tally">
+  <div><dt>Visits</dt><dd>{{ visits }}</dd></div>
+  <div><dt>Lots used</dt><dd>{{ rows | length }}</dd></div>
+  <div><dt>Spent</dt><dd>₹{{ spent }}</dd></div>
+</dl>
+<section class="panel">
+  <h2 class="section-title">Visits by lot</h2>
+  <ul class="bars">
+    {% for r in rows %}
+    <li><span class="label">{{ r.name }}</span>
+      <span class="track" role="img" aria-label="{{ r.name }}: {{ r.used }} visits"><span class="seg-sign" style="width: {{ r.used_pct }}%"></span></span>
+      <span class="n num">{{ r.used }}</span></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endblock %}

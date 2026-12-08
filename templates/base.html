@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}Vehicle Parking{% endblock %} · Vehicle Parking</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231757c2'/%3E%3Ctext x='16' y='24' font-family='Arial' font-weight='700' font-size='22' fill='white' text-anchor='middle'%3EP%3C/text%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=JetBrains+Mono:wght@500;600&family=Public+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+</head>
+<body>
+{% block page %}
+{% set role = session.get('role') %}
+<div class="shell">
+  <header class="bar" id="bar">
+    <a class="brand" href="{{ '/admin/dashboard' if role == 'admin' else '/user/dashboard' }}"><span class="sign" aria-hidden="true">P</span>Vehicle Parking</a>
+    <button class="menu-toggle" type="button" aria-controls="nav" aria-expanded="false" onclick="var b=document.getElementById('bar');var o=b.classList.toggle('open');this.setAttribute('aria-expanded',o);this.textContent=o?'Close':'Menu'">Menu</button>
+    <nav class="nav" id="nav" aria-label="Main">
+      {% if role == 'admin' %}
+        {% set links = [('/admin/dashboard', 'Lots'), ('/admin/users', 'Users'), ('/admin/search', 'Search'), ('/admin/summary', 'Summary')] %}
+      {% else %}
+        {% set links = [('/user/dashboard', 'Park'), ('/user/summary', 'My summary')] %}
+      {% endif %}
+      {% for href, label in links %}
+        <a href="{{ href }}" {% if request.path == href %}class="active" aria-current="page"{% endif %}>{{ label }}</a>
+      {% endfor %}
+      <span class="nav-gap"></span>
+      <a href="/{{ role }}/edit_profile" {% if request.path.endswith('edit_profile') %}class="active"{% endif %}>Profile</a>
+      <a href="/logout">Log out</a>
+      <span class="who">{{ session.get('name', '') }} · {{ 'Admin' if role == 'admin' else 'Driver' }}</span>
+    </nav>
+  </header>
+  <main class="main">
+    <div class="head">
+      <div>
+        <p class="eyebrow">{% block eyebrow %}{% endblock %}</p>
+        <h1 class="page-title">{% block heading %}{% endblock %}</h1>
+        {% block lead %}{% endblock %}
+      </div>
+      <div class="actions">{% block actions %}{% endblock %}</div>
+    </div>
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for category, message in messages %}<p class="notice notice-{{ 'ok' if category == 'ok' else 'error' }}" role="{{ 'status' if category == 'ok' else 'alert' }}">{{ message }}</p>{% endfor %}
+    {% endwith %}
+    {% block content %}{% endblock %}
+  </main>
+</div>
+{% endblock %}
+</body>
+</html>

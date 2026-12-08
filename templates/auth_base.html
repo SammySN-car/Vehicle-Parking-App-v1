@@ -1,0 +1,24 @@
+{% extends 'base.html' %}
+{% block page %}
+<div class="auth">
+  <aside class="art" aria-hidden="true">
+    <div class="brand"><span class="sign">P</span>Vehicle Parking</div>
+    <div class="art-copy">
+      <p class="big">Find a bay.<br>Park.<br>Pay by the hour.</p>
+      <div class="lot-map">
+        {% for n in range(1, 13) %}<span class="bay {{ 'taken' if n in [2, 3, 6, 10, 11] else '' }}"><span class="bay-no">{{ '%02d' % n }}</span></span>{% endfor %}
+      </div>
+    </div>
+  </aside>
+  <main class="form-side">
+    <div class="form-card">
+      <h1 class="page-title">{% block heading %}{% endblock %}</h1>
+      {% block lead %}{% endblock %}
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% for category, message in messages %}<p class="notice notice-{{ 'ok' if category == 'ok' else 'error' }}" style="margin-top: 20px" role="{{ 'status' if category == 'ok' else 'alert' }}">{{ message }}</p>{% endfor %}
+      {% endwith %}
+      {% block content %}{% endblock %}
+    </div>
+  </main>
+</div>
+{% endblock %}
