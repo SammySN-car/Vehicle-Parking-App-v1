@@ -335,6 +335,9 @@ def delete_lot(lot_id):
         return redirect('/admin/dashboard')
     _, occupied = lot_counts(conn, lot_id)
     if request.method == 'POST':
+        # Recount inside a write transaction so no booking can land between the check and the delete.
+        conn.execute('BEGIN IMMEDIATE')
+        _, occupied = lot_counts(conn, lot_id)
         if occupied:
             conn.close()
             flash('Some spots in this lot are taken. Delete it after every car has left.', 'error')
@@ -365,12 +368,12 @@ def view_delete_parking_spot(spot_id):
         occupied = conn.execute("""select r.*, u.Full_name from Reserve_parking_spot r join USERS u on u.id=r.user_id
                                    where r.spot_id=? and r.Leaving_timestamp is null order by r.id desc""", (spot_id,)).fetchone()
     if request.method == 'POST':
-        if spot['status'] != 'A':
+        # Delete only while still free: a driver may have booked it since the page was read.
+        if conn.execute("delete from Parking_spot where id=? and status='A'", (spot_id,)).rowcount != 1:
             conn.close()
             flash('A taken spot cannot be removed.', 'error')
             return redirect(url_for('view_delete_parking_spot', spot_id=spot_id))
         conn.execute("delete from Reserve_parking_spot where spot_id=?", (spot_id,))
-        conn.execute("delete from Parking_spot where id=?", (spot_id,))
         # Keep the lot's capacity in step with its spots.
         conn.execute("update Parking_lot set maximum_number_of_spots=maximum_number_of_spots-1 where id=? and maximum_number_of_spots>0", (spot['lot_id'],))
         conn.commit()

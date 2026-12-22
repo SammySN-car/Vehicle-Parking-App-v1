@@ -235,3 +235,52 @@ def test_concurrent_release_does_not_free_a_rebooked_spot(client, monkeypatch):
         assert c.execute('select Leaving_timestamp, Parking_cost from Reserve_parking_spot where id=1').fetchone() == (
             '2026-01-01 10:00:00', 40)
         assert c.execute('select status from Parking_spot where id=1').fetchone()[0] == 'O'
+
+
+def run_before(monkeypatch, sql_start, action):
+    """Run `action` once, just before the app's first statement starting with `sql_start`, as a concurrent request would."""
+    real = parking.databaseconn
+    pending = [action]
+
+    class Conn:
+        def __init__(self, conn):
+            self._conn = conn
+
+        def execute(self, sql, *args):
+            if pending and sql.strip().lower().startswith(sql_start.lower()):
+                pending.pop()()
+            return self._conn.execute(sql, *args)
+
+        def __getattr__(self, name):
+            return getattr(self._conn, name)
+
+    monkeypatch.setattr(parking, 'databaseconn', lambda: Conn(real()))
+
+
+def book_spot_one():
+    with db() as c:
+        c.execute("update Parking_spot set status='O' where id=1")
+        c.execute("insert into Reserve_parking_spot (spot_id,user_id,vehicle_number,Parking_timestamp) "
+                  "values (1,1,'B2','2026-01-01 10:05:00')")
+        c.commit()
+
+
+def test_spot_booked_while_admin_deletes_it_is_kept(client, monkeypatch):
+    as_admin(client)
+    add_lot(client, spots=2)
+    run_before(monkeypatch, 'delete', book_spot_one)
+    client.post('/admin/spot/1')
+    with db() as c:
+        assert c.execute('select status from Parking_spot where id=1').fetchone() == ('O',)
+        assert c.execute('select count(*) from Reserve_parking_spot where spot_id=1').fetchone()[0] == 1
+        assert c.execute('select maximum_number_of_spots from Parking_lot where id=1').fetchone()[0] == 2
+
+
+def test_lot_booked_while_admin_deletes_it_is_kept(client, monkeypatch):
+    as_admin(client)
+    add_lot(client, spots=2)
+    run_before(monkeypatch, 'BEGIN IMMEDIATE', book_spot_one)
+    client.post('/admin/delete_lot/1')
+    with db() as c:
+        assert c.execute('select count(*) from Parking_lot').fetchone()[0] == 1
+        assert c.execute('select count(*) from Reserve_parking_spot').fetchone()[0] == 1
