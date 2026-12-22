@@ -6,10 +6,24 @@ from werkzeug.security import generate_password_hash
 DEFAULT_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'data', 'parking.db')
 
 
+INDEXES = (
+    "CREATE INDEX IF NOT EXISTS idx_spot_lot_status ON Parking_spot(lot_id, status)",
+    "CREATE INDEX IF NOT EXISTS idx_reserve_user ON Reserve_parking_spot(user_id, Leaving_timestamp)",
+    "CREATE INDEX IF NOT EXISTS idx_reserve_spot ON Reserve_parking_spot(spot_id, Leaving_timestamp)",
+    "CREATE INDEX IF NOT EXISTS idx_reserve_vehicle ON Reserve_parking_spot(vehicle_number, Leaving_timestamp)",
+)
+
+
+def ensure_indexes(conn):
+    """Add the lookup indexes; safe to run on an existing database."""
+    for statement in INDEXES:
+        conn.execute(statement)
+    conn.commit()
+
+
 def createdatabase(path=DEFAULT_PATH):
     """Create the schema and the admin account. Does nothing if the database exists."""
     if os.path.exists(path):
-        print('path already exists')
         return
     os.makedirs(os.path.dirname(path), exist_ok=True)
     conn = sqlite3.connect(path)
@@ -56,11 +70,12 @@ def createdatabase(path=DEFAULT_PATH):
 
     # The admin password is stored hashed; set ADMIN_PASSWORD to choose it.
     c.execute("INSERT INTO USERS (Full_name,Email_id,Password,Address,Pincode,role) VALUES (?,?,?,?,?,?)",
-              ('ADMIN', 'ADMIN@gmail.com', generate_password_hash(os.getenv('ADMIN_PASSWORD', 'ADMIN123')), 'ADMINS HOME', 0, 'admin'))
+              ('ADMIN', 'ADMIN@gmail.com', generate_password_hash(os.getenv('ADMIN_PASSWORD', 'ADMIN123')),
+               'ADMINS HOME', 0, 'admin'))
 
     conn.commit()
+    ensure_indexes(conn)
     conn.close()
-    print('everything is good')
 
 
 if __name__ == '__main__':

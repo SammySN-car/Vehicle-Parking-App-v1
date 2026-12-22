@@ -1,0 +1,9 @@
+[tool.ruff]
+line-length = 120
+extend-exclude = ["vehicle_parking_app_24f2006661"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

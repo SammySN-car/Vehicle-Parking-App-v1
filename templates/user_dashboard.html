@@ -52,9 +52,22 @@
 </section>
 
 <section class="panel">
-  <h2 class="section-title">History</h2>
+  <div class="panel-head">
+    <h2 class="section-title">History</h2>
+    {% if visited %}
+    <form method="get" class="inline-form" aria-label="Filter history">
+      <select class="select" name="lot" aria-label="Lot">
+        <option value="">All lots</option>
+        {% for v in visited %}<option value="{{ v['id'] }}" {{ 'selected' if history.lot == v['id']|string }}>{{ v['prime_location_name'] }}</option>{% endfor %}
+      </select>
+      <input class="input" type="date" name="from" value="{{ history['from'] }}" aria-label="From">
+      <input class="input" type="date" name="to" value="{{ history['to'] }}" aria-label="To">
+      <button class="btn btn-secondary" type="submit">Filter</button>
+    </form>
+    {% endif %}
+  </div>
   {% if not released %}
-  <div class="empty"><strong>No finished bookings yet</strong></div>
+  <div class="empty"><strong>{{ 'No bookings match that filter' if history.lot or history['from'] or history['to'] else 'No finished bookings yet' }}</strong>{% if history.lot or history['from'] or history['to'] %}<a href="/user/dashboard">Show all history</a>{% endif %}</div>
   {% else %}
   <div class="table-wrap"><table class="table">
     <thead><tr><th>Lot</th><th>Vehicle</th><th>Parked</th><th>Left</th><th>Paid</th></tr></thead>
