@@ -308,3 +308,37 @@ def test_missing_secret_key_does_not_fall_back_to_a_known_value(tmp_path):
     keys = [subprocess.run([sys.executable, '-c', 'import app; print(app.app.secret_key)'], cwd=root, env=env,
                            capture_output=True, text=True, check=True).stdout.strip() for _ in range(2)]
     assert keys[0] != keys[1] and 'dev-only-change-me' not in keys and len(keys[0]) >= 32
+
+
+def test_admin_pages_use_a_fixed_number_of_queries(client, monkeypatch):
+    from flask import template_rendered
+    parked_user(client, spots=3)
+    client.get('/logout')
+    as_admin(client)
+    for i in range(4):
+        client.post('/admin/add_lot', data={'prime_location_name': f'Extra {i}', 'price': 10, 'max_spots': 2,
+                                            'address': 'Rd', 'pincode': 400001})
+    statements = []
+    real = parking.databaseconn
+
+    def counting():
+        conn = real()
+        conn.set_trace_callback(statements.append)
+        return conn
+
+    monkeypatch.setattr(parking, 'databaseconn', counting)
+    seen = []
+
+    def record(sender, template, context, **extra):
+        seen.append(context)
+
+    with template_rendered.connected_to(record, parking.app):
+        client.get('/admin/dashboard')
+        assert len(statements) <= 3
+        central = seen[-1]['lots'][0]
+        assert (central['available'], central['occupied'], len(central['spots'])) == (2, 1, 3)
+        assert seen[-1]['totals'] == {'lots': 5, 'spots': 11, 'free': 10, 'taken': 1}
+        statements.clear()
+        client.post('/admin/search', data={'search_by': 'location', 'search_term': '4000'})
+        assert len(statements) <= 2
+    assert [(r['available'], r['occupied']) for r in seen[-1]['results']][0] == (2, 1)

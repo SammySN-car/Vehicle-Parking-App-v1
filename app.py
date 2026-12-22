@@ -252,12 +252,16 @@ def booking_query(user_id, status, lot_id=None, day_from=None, day_to=None):
 def admind():
     conn = databaseconn()
     lots = conn.execute("select * from Parking_lot order by id").fetchall()
+    # Two queries in total rather than three per lot.
+    spots_by_lot = {}
+    for spot in conn.execute("select * from Parking_spot order by id"):
+        spots_by_lot.setdefault(spot['lot_id'], []).append(spot)
+    conn.close()
     full_lots = []
     for lot in lots:
-        spots = conn.execute("select * from Parking_spot where lot_id=? order by id", (lot['id'],)).fetchall()
-        available, occupied = lot_counts(conn, lot['id'])
-        full_lots.append({'lot': lot, 'spots': spots, 'available': available, 'occupied': occupied})
-    conn.close()
+        spots = spots_by_lot.get(lot['id'], [])
+        available = sum(1 for s in spots if s['status'] == 'A')
+        full_lots.append({'lot': lot, 'spots': spots, 'available': available, 'occupied': len(spots) - available})
     totals = {'lots': len(full_lots), 'spots': sum(len(l['spots']) for l in full_lots),
               'free': sum(l['available'] for l in full_lots), 'taken': sum(l['occupied'] for l in full_lots)}
     return render_template('admin_dashboard.html', lots=full_lots, totals=totals)
@@ -421,12 +425,12 @@ def admin_serach():
             results = conn.execute("select * from USERS where id=? and role!='admin'", (search_term,)).fetchall()
         else:
             search_type = 'location'
-            lots = conn.execute("select * from Parking_lot where prime_location_name like ? or CAST(Pincode as TEXT) like ?",
-                                (f'%{search_term}%', f'%{search_term}%')).fetchall()
-            results = []
-            for lot in lots:
-                available, occupied = lot_counts(conn, lot['id'])
-                results.append({'lot': lot, 'occupied': occupied, 'available': available})
+            lots = conn.execute(
+                "select pl.*, (select count(*) from Parking_spot ps where ps.lot_id=pl.id and ps.status='A') as available,"
+                " (select count(*) from Parking_spot ps where ps.lot_id=pl.id and ps.status='O') as occupied"
+                " from Parking_lot pl where pl.prime_location_name like ? or CAST(pl.Pincode as TEXT) like ?",
+                (f'%{search_term}%', f'%{search_term}%')).fetchall()
+            results = [{'lot': lot, 'occupied': lot['occupied'], 'available': lot['available']} for lot in lots]
         conn.close()
     return render_template('search_users.html', search_type=search_type, search_term=search_term, results=results)
 
