@@ -284,3 +284,15 @@ def test_lot_booked_while_admin_deletes_it_is_kept(client, monkeypatch):
     with db() as c:
         assert c.execute('select count(*) from Parking_lot').fetchone()[0] == 1
         assert c.execute('select count(*) from Reserve_parking_spot').fetchone()[0] == 1
+
+
+def test_email_case_does_not_split_accounts(client):
+    assert register(client, 'Asha@Example.com').status_code == 302
+    assert login(client, 'asha@example.com', 'pw12').status_code == 302
+    client.get('/logout')
+    assert register(client, 'ASHA@example.COM', name='Someone').status_code == 409
+    with db() as c:
+        assert c.execute("select count(*) from USERS where role='user'").fetchone()[0] == 1
+    assert login(client, 'admin@gmail.com', 'ADMIN123').status_code == 302
+    client.get('/logout')
+    assert client.post('/forgotpass', data={'email_id': 'ASHA@EXAMPLE.COM', 'full_name': 'Asha', 'pincode': '400001'}).status_code == 302

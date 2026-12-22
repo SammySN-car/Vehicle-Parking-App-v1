@@ -46,6 +46,11 @@ def password_ok(stored, given):
     return check_password_hash(stored, given) if _is_hash(stored) else stored == given
 
 
+def find_user(conn, email):
+    """Email addresses are matched without regard to case, so A@x.com and a@x.com are one account."""
+    return conn.execute("select * from USERS where lower(Email_id)=lower(?)", (email,)).fetchone()
+
+
 def role_required(role):
     def decorator(fn):
         @wraps(fn)
@@ -96,7 +101,7 @@ def login():
         email = request.form['email'].strip()
         password = request.form['password']
         conn = databaseconn()
-        user = conn.execute("select * from USERS where Email_id=?", (email,)).fetchone()
+        user = find_user(conn, email)
         if user and password_ok(user['Password'], password):
             if not _is_hash(user['Password']):
                 conn.execute("update USERS set Password=? where id=?", (generate_password_hash(password), user['id']))
@@ -121,7 +126,7 @@ def forgotpass():
         name = request.form.get('full_name', '').strip()
         pincode = request.form.get('pincode', '').strip()
         conn = databaseconn()
-        info = conn.execute("select * from USERS where Email_id=?", (email,)).fetchone()
+        info = find_user(conn, email)
         conn.close()
         if not info or info['Full_name'].strip().lower() != name.lower() or str(info['Pincode']) != pincode:
             flash('Those details do not match an account.', 'error')
@@ -165,8 +170,11 @@ def register():
         if not (form['pincode'].isdigit() and len(form['pincode']) == 6):
             flash('Enter a 6-digit pincode.', 'error')
             return render_template('register.html', form=form), 400
+        form['email'] = form['email'].lower()
         conn = databaseconn()
         try:
+            if find_user(conn, form['email']):
+                raise sqlite3.IntegrityError('duplicate email')
             conn.execute("INSERT INTO USERS (Full_name,Email_id,Password,Address,Pincode) VALUES (?,?,?,?,?)",
                          (form['full_name'], form['email'], generate_password_hash(form['password']), form['address'], int(form['pincode'])))
             conn.commit()
