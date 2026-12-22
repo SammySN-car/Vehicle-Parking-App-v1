@@ -118,3 +118,11 @@ def test_every_page_renders(client):
     client.post('/user/book/1', data={'vehicle_number': 'A1'})
     for path in ['/user/dashboard', '/user/summary', '/user/edit_profile', '/user/release/1', '/user/book/1']:
         assert client.get(path).status_code == 200, path
+
+
+def test_lookup_indexes_exist(client):
+    client.get('/login')
+    as_admin(client)
+    with db() as c:
+        names = {r[0] for r in c.execute("select name from sqlite_master where type='index'")}
+    assert {'idx_spot_lot_status', 'idx_reserve_user', 'idx_reserve_spot', 'idx_reserve_vehicle'} <= names

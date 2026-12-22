@@ -7,7 +7,7 @@ from dotenv import load_dotenv
 from flask import Flask, flash, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from models.database import createdatabase
+from models.database import createdatabase, ensure_indexes
 
 load_dotenv()
 
@@ -20,11 +20,18 @@ DB_PATH = os.getenv('PARKING_DB_PATH') or os.path.join(BASE_DIR, 'data', 'parkin
 TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 
+_indexed = set()
+
+
 def databaseconn():
     if not os.path.exists(DB_PATH):
         createdatabase(DB_PATH)
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
+    # Databases created before the indexes existed get them on first use.
+    if DB_PATH not in _indexed:
+        ensure_indexes(conn)
+        _indexed.add(DB_PATH)
     return conn
 
 
