@@ -296,3 +296,15 @@ def test_email_case_does_not_split_accounts(client):
     assert login(client, 'admin@gmail.com', 'ADMIN123').status_code == 302
     client.get('/logout')
     assert client.post('/forgotpass', data={'email_id': 'ASHA@EXAMPLE.COM', 'full_name': 'Asha', 'pincode': '400001'}).status_code == 302
+
+
+def test_missing_secret_key_does_not_fall_back_to_a_known_value(tmp_path):
+    import subprocess
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if os.path.exists(os.path.join(root, '.env')):
+        pytest.skip('a local .env supplies SECRET_KEY')
+    env = {k: v for k, v in os.environ.items() if k != 'SECRET_KEY'}
+    env['PARKING_DB_PATH'] = str(tmp_path / 'x.db')
+    keys = [subprocess.run([sys.executable, '-c', 'import app; print(app.app.secret_key)'], cwd=root, env=env,
+                           capture_output=True, text=True, check=True).stdout.strip() for _ in range(2)]
+    assert keys[0] != keys[1] and 'dev-only-change-me' not in keys and len(keys[0]) >= 32

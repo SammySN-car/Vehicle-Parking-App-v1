@@ -1,4 +1,6 @@
-﻿import os
+﻿import logging
+import os
+import secrets
 import sqlite3
 from datetime import datetime, timedelta
 from functools import wraps
@@ -12,7 +14,11 @@ from models.database import createdatabase, ensure_indexes
 load_dotenv()
 
 app = Flask(__name__)
-app.secret_key = os.getenv('SECRET_KEY', 'dev-only-change-me')
+# A fixed fallback key would let anyone who has read this file sign their own admin session cookie.
+# Without SECRET_KEY, use a random key: sessions then last only until the process restarts.
+app.secret_key = os.getenv('SECRET_KEY') or secrets.token_hex(32)
+if not os.getenv('SECRET_KEY'):
+    logging.getLogger(__name__).warning('SECRET_KEY is not set; using a random key, so sign-ins end on restart.')
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 # PARKING_DB_PATH lets tests use a throwaway database.
@@ -746,4 +752,5 @@ def when(value):
 
 
 if __name__ == '__main__':
-    app.run(debug=True)
+    # The Werkzeug debugger runs arbitrary code from the browser, so it is opt-in.
+    app.run(debug=os.getenv('FLASK_DEBUG') == '1')
