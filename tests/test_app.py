@@ -214,3 +214,24 @@ def test_dashboard_history_filters(client):
     assert b'A1' in client.get('/user/dashboard?lot=1').data
     r = client.get('/user/dashboard?from=not-a-date')
     assert r.status_code == 200 and b'A1' in r.data
+
+
+def test_concurrent_release_does_not_free_a_rebooked_spot(client, monkeypatch):
+    parked_user(client, spots=1, vehicle='A1')
+    real_cost = parking.parking_cost
+
+    def release_in_between(*args):
+        # Another request releases the booking and a new driver takes the spot while this one runs.
+        with db() as c:
+            c.execute("update Reserve_parking_spot set Leaving_timestamp='2026-01-01 10:00:00', Parking_cost=40 where id=1")
+            c.execute("insert into Reserve_parking_spot (spot_id,user_id,vehicle_number,Parking_timestamp) "
+                      "values (1,2,'B2','2026-01-01 10:05:00')")
+            c.commit()
+        return real_cost(*args)
+
+    monkeypatch.setattr(parking, 'parking_cost', release_in_between)
+    client.post('/user/release/1')
+    with db() as c:
+        assert c.execute('select Leaving_timestamp, Parking_cost from Reserve_parking_spot where id=1').fetchone() == (
+            '2026-01-01 10:00:00', 40)
+        assert c.execute('select status from Parking_spot where id=1').fetchone()[0] == 'O'

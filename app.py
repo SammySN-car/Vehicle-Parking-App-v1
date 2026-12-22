@@ -542,7 +542,15 @@ def user_release(reservation_id):
     now = datetime.now()
     hours, cost = parking_cost(reservation['Parking_timestamp'], reservation['Price'], now)
     if request.method == 'POST':
-        conn.execute("update Reserve_parking_spot set Leaving_timestamp=?,Parking_cost=? where id=?", (now.strftime(TIME_FORMAT), cost, reservation_id))
+        # Close the booking only if it is still open: a double-clicked or replayed POST must not
+        # overwrite the first release's time and cost.
+        closed = conn.execute("update Reserve_parking_spot set Leaving_timestamp=?,Parking_cost=? "
+                              "where id=? and Leaving_timestamp is null",
+                              (now.strftime(TIME_FORMAT), cost, reservation_id)).rowcount
+        if closed != 1:
+            conn.close()
+            flash('That booking is already released.', 'error')
+            return redirect('/user/dashboard')
         conn.execute("update Parking_spot set status='A' where id=?", (reservation['spot_id'],))
         conn.commit()
         conn.close()
