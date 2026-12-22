@@ -1,10 +1,10 @@
 ﻿import os
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import wraps
 
 from dotenv import load_dotenv
-from flask import Flask, flash, redirect, render_template, request, session, url_for
+from flask import Flask, flash, jsonify, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from models.database import createdatabase, ensure_indexes
@@ -18,6 +18,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 # PARKING_DB_PATH lets tests use a throwaway database.
 DB_PATH = os.getenv('PARKING_DB_PATH') or os.path.join(BASE_DIR, 'data', 'parking.db')
 TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
+DAY_FORMAT = "%Y-%m-%d"
 
 
 _indexed = set()
@@ -189,6 +190,47 @@ def lot_counts(conn, lot_id):
     a = conn.execute("select count(*) from Parking_spot where lot_id=? and status='A'", (lot_id,)).fetchone()[0]
     o = conn.execute("select count(*) from Parking_spot where lot_id=? and status='O'", (lot_id,)).fetchone()[0]
     return a, o
+
+
+def lot_stats(conn):
+    """One row per lot: capacity, free and taken spots, completed bookings and revenue."""
+    return conn.execute("""select pl.id, pl.prime_location_name as name, pl.Price as price, pl.maximum_number_of_spots as capacity,
+        (select count(*) from Parking_spot ps where ps.lot_id=pl.id and ps.status='A') as available,
+        (select count(*) from Parking_spot ps where ps.lot_id=pl.id and ps.status='O') as occupied,
+        (select count(*) from Reserve_parking_spot r join Parking_spot ps on ps.id=r.spot_id
+          where ps.lot_id=pl.id and r.Leaving_timestamp is not null) as completed,
+        (select coalesce(sum(r.Parking_cost),0) from Reserve_parking_spot r join Parking_spot ps on ps.id=r.spot_id
+          where ps.lot_id=pl.id and r.Leaving_timestamp is not null) as revenue
+        from Parking_lot pl order by pl.id""").fetchall()
+
+
+def parse_day(value):
+    """'' -> None; 'YYYY-MM-DD' -> the same string; anything else raises ValueError."""
+    if not value:
+        return None
+    return datetime.strptime(value, DAY_FORMAT).strftime(DAY_FORMAT)
+
+
+def booking_query(user_id, status, lot_id=None, day_from=None, day_to=None):
+    """SQL and parameters for a user's bookings. status is 'open', 'released' or 'all'; days are inclusive."""
+    sql = """select r.*, ps.lot_id, pl.prime_location_name, pl.Price from Reserve_parking_spot r
+             join Parking_spot ps on ps.id=r.spot_id join Parking_lot pl on pl.id=ps.lot_id where r.user_id=?"""
+    params = [user_id]
+    if status == 'open':
+        sql += " and r.Leaving_timestamp is null"
+    elif status == 'released':
+        sql += " and r.Leaving_timestamp is not null"
+    if lot_id is not None:
+        sql += " and ps.lot_id=?"
+        params.append(lot_id)
+    if day_from:
+        sql += " and r.Parking_timestamp >= ?"
+        params.append(day_from)
+    if day_to:
+        # Timestamps compare as text, so "before the next day" covers all of day_to.
+        sql += " and r.Parking_timestamp < ?"
+        params.append((datetime.strptime(day_to, DAY_FORMAT) + timedelta(days=1)).strftime(DAY_FORMAT))
+    return sql + " order by r.id desc", params
 
 
 @app.route("/admin/dashboard")
@@ -376,12 +418,7 @@ def admin_serach():
 @role_required('admin')
 def admin_summary():
     conn = databaseconn()
-    rows = []
-    for lot in conn.execute("select * from Parking_lot order by id").fetchall():
-        available, occupied = lot_counts(conn, lot['id'])
-        revenue = conn.execute("""select coalesce(sum(r.Parking_cost),0) from Reserve_parking_spot r join Parking_spot ps on ps.id=r.spot_id
-                                  where ps.lot_id=? and r.Leaving_timestamp is not null""", (lot['id'],)).fetchone()[0]
-        rows.append({'name': lot['prime_location_name'], 'available': available, 'occupied': occupied, 'revenue': revenue})
+    rows = lot_stats(conn)
     conn.close()
     totals = {k: sum(r[k] for r in rows) for k in ('available', 'occupied', 'revenue')}
     return render_template('admin_summary.html', spots=bars(rows, ['available', 'occupied']), revenue=bars(rows, ['revenue']), totals=totals)
@@ -421,10 +458,19 @@ def edit_profile():
 @role_required('user')
 def userd():
     user_id = session['user_id']
+    history = {k: request.args.get(k, '').strip() for k in ('lot', 'from', 'to')}
+    try:
+        lot_id = int(history['lot']) if history['lot'] else None
+        day_from, day_to = parse_day(history['from']), parse_day(history['to'])
+    except ValueError:
+        flash('Use a date like 2026-01-31 to filter your history.', 'error')
+        history = {'lot': '', 'from': '', 'to': ''}
+        lot_id = day_from = day_to = None
     conn = databaseconn()
-    released = conn.execute("""select r.*, pl.prime_location_name from Reserve_parking_spot r
-                               join Parking_spot ps on ps.id=r.spot_id join Parking_lot pl on pl.id=ps.lot_id
-                               where r.user_id=? and r.Leaving_timestamp is not null order by r.id desc""", (user_id,)).fetchall()
+    released = conn.execute(*booking_query(user_id, 'released', lot_id, day_from, day_to)).fetchall()
+    visited = conn.execute("""select distinct pl.id, pl.prime_location_name from Reserve_parking_spot r
+                              join Parking_spot ps on ps.id=r.spot_id join Parking_lot pl on pl.id=ps.lot_id
+                              where r.user_id=? order by pl.prime_location_name""", (user_id,)).fetchall()
     booked = conn.execute("""select r.*, pl.prime_location_name, pl.Price from Reserve_parking_spot r
                              join Parking_spot ps on ps.id=r.spot_id join Parking_lot pl on pl.id=ps.lot_id
                              where r.user_id=? and r.Leaving_timestamp is null order by r.id desc""", (user_id,)).fetchall()
@@ -437,7 +483,8 @@ def userd():
     else:
         lots = conn.execute(query).fetchall()
     conn.close()
-    return render_template('user_dashboard.html', lots=lots, released=released, booked=booked, search_term=search_term)
+    return render_template('user_dashboard.html', lots=lots, released=released, booked=booked, search_term=search_term,
+                           history=history, visited=visited)
 
 
 @app.route("/user/book/<int:lot_id>", methods=['GET', 'POST'])
@@ -515,6 +562,158 @@ def user_summary():
     conn.close()
     rows = bars(rows, ['used'])
     return render_template('user_summary.html', rows=rows, visits=sum(r['used'] for r in rows), spent=sum(r['spent'] for r in rows))
+
+
+def api_error(status, code, message):
+    return jsonify({'error': {'code': code, 'message': message}}), status
+
+
+def api_auth(role=None):
+    """Like role_required, but answers with a JSON error instead of a redirect."""
+    def decorator(fn):
+        @wraps(fn)
+        def wrapper(*args, **kwargs):
+            if 'user_id' not in session:
+                return api_error(401, 'unauthenticated', 'Sign in first.')
+            if role and session.get('role') != role:
+                return api_error(403, 'forbidden', 'Your account cannot use this endpoint.')
+            return fn(*args, **kwargs)
+        return wrapper
+    return decorator
+
+
+def int_arg(name, default=None, minimum=0, maximum=None):
+    """Read an integer query parameter; raises ValueError with a readable message."""
+    raw = request.args.get(name, '').strip()
+    if not raw:
+        return default
+    if not raw.lstrip('-').isdigit():
+        raise ValueError(f'{name} must be a whole number.')
+    value = int(raw)
+    if value < minimum or (maximum is not None and value > maximum):
+        raise ValueError(f'{name} must be between {minimum} and {maximum}.' if maximum is not None else f'{name} must be at least {minimum}.')
+    return value
+
+
+def booking_json(r):
+    return {'id': r['id'], 'lot_id': r['lot_id'], 'lot': r['prime_location_name'], 'spot_id': r['spot_id'],
+            'vehicle_number': r['vehicle_number'], 'parked_at': r['Parking_timestamp'], 'left_at': r['Leaving_timestamp'],
+            'cost': r['Parking_cost'], 'price_per_hour': r['Price'], 'open': r['Leaving_timestamp'] is None}
+
+
+@app.route('/health')
+def health():
+    try:
+        conn = databaseconn()
+        conn.execute('select 1')
+        conn.close()
+    except sqlite3.Error:
+        return jsonify({'status': 'error', 'database': 'unavailable'}), 503
+    return jsonify({'status': 'ok', 'database': 'ok'})
+
+
+LOT_SORTS = {'name': 'name', 'price': 'price, name', 'available': 'available desc, name'}
+
+
+@app.route('/api/lots')
+@api_auth()
+def api_lots():
+    """Lots with free-spot counts. Filters: q (name or pincode), min_available, max_price; sort: name|price|available."""
+    q = request.args.get('q', '').strip()
+    sort = request.args.get('sort', 'name')
+    if sort not in LOT_SORTS:
+        return api_error(400, 'invalid_parameter', f"sort must be one of: {', '.join(LOT_SORTS)}.")
+    try:
+        min_available = int_arg('min_available')
+        max_price = int_arg('max_price', minimum=1)
+    except ValueError as e:
+        return api_error(400, 'invalid_parameter', str(e))
+    sql = """select * from (select pl.id, pl.prime_location_name as name, pl.Address as address, pl.Pincode as pincode,
+               pl.Price as price, pl.maximum_number_of_spots as capacity,
+               (select count(*) from Parking_spot ps where ps.lot_id=pl.id and ps.status='A') as available
+             from Parking_lot pl) where 1=1"""
+    params = []
+    if q:
+        sql += " and (name like ? or CAST(pincode as TEXT) like ?)"
+        params += [f'%{q}%', f'%{q}%']
+    if min_available is not None:
+        sql += " and available >= ?"
+        params.append(min_available)
+    if max_price is not None:
+        sql += " and price <= ?"
+        params.append(max_price)
+    conn = databaseconn()
+    lots = conn.execute(f"{sql} order by {LOT_SORTS[sort]}", params).fetchall()
+    conn.close()
+    return jsonify({'lots': [dict(r) for r in lots], 'count': len(lots)})
+
+
+@app.route('/api/bookings')
+@api_auth('user')
+def api_bookings():
+    """The signed-in user's bookings. Filters: status (open|released|all), lot_id, from, to (YYYY-MM-DD); page, per_page."""
+    status = request.args.get('status', 'all')
+    if status not in ('open', 'released', 'all'):
+        return api_error(400, 'invalid_parameter', 'status must be open, released or all.')
+    try:
+        lot_id = int_arg('lot_id', minimum=1)
+        page = int_arg('page', default=1, minimum=1)
+        per_page = int_arg('per_page', default=20, minimum=1, maximum=100)
+    except ValueError as e:
+        return api_error(400, 'invalid_parameter', str(e))
+    try:
+        day_from, day_to = parse_day(request.args.get('from', '').strip()), parse_day(request.args.get('to', '').strip())
+    except ValueError:
+        return api_error(400, 'invalid_parameter', 'from and to must be dates like 2026-01-31.')
+    sql, params = booking_query(session['user_id'], status, lot_id, day_from, day_to)
+    conn = databaseconn()
+    total = conn.execute(f"select count(*) from ({sql})", params).fetchone()[0]
+    rows = conn.execute(f"{sql} limit ? offset ?", params + [per_page, (page - 1) * per_page]).fetchall()
+    conn.close()
+    return jsonify({'bookings': [booking_json(r) for r in rows], 'page': page, 'per_page': per_page, 'total': total})
+
+
+@app.route('/api/bookings/<int:reservation_id>/estimate')
+@api_auth('user')
+def api_booking_estimate(reservation_id):
+    """What releasing an open booking right now would cost."""
+    conn = databaseconn()
+    r = conn.execute("""select r.*, pl.Price, pl.prime_location_name from Reserve_parking_spot r
+                        join Parking_spot ps on ps.id=r.spot_id join Parking_lot pl on pl.id=ps.lot_id
+                        where r.id=? and r.user_id=?""", (reservation_id, session['user_id'])).fetchone()
+    conn.close()
+    if not r:
+        return api_error(404, 'not_found', 'That booking was not found.')
+    if r['Leaving_timestamp']:
+        return api_error(409, 'already_released', f"That booking was released and cost {r['Parking_cost']}.")
+    now = datetime.now()
+    hours, cost = parking_cost(r['Parking_timestamp'], r['Price'], now)
+    return jsonify({'id': r['id'], 'lot': r['prime_location_name'], 'parked_at': r['Parking_timestamp'],
+                    'as_of': now.strftime(TIME_FORMAT), 'hours': hours, 'price_per_hour': r['Price'], 'cost': cost})
+
+
+@app.route('/api/admin/stats')
+@api_auth('admin')
+def api_admin_stats():
+    """Occupancy, bookings and revenue across all lots, plus a per-lot breakdown."""
+    today = datetime.now().strftime(DAY_FORMAT)
+    conn = databaseconn()
+    lots = [dict(r) for r in lot_stats(conn)]
+    users = conn.execute("select count(*) from USERS where role='user'").fetchone()[0]
+    active = conn.execute("select count(*) from Reserve_parking_spot where Leaving_timestamp is null").fetchone()[0]
+    revenue_today = conn.execute("select coalesce(sum(Parking_cost),0) from Reserve_parking_spot where Leaving_timestamp >= ?",
+                                 (today,)).fetchone()[0]
+    conn.close()
+    spots = sum(l['available'] + l['occupied'] for l in lots)
+    occupied = sum(l['occupied'] for l in lots)
+    return jsonify({
+        'lots': len(lots), 'spots': spots, 'available': spots - occupied, 'occupied': occupied,
+        'occupancy_pct': round(100 * occupied / spots, 1) if spots else 0.0,
+        'users': users, 'active_bookings': active,
+        'completed_bookings': sum(l['completed'] for l in lots),
+        'revenue_total': sum(l['revenue'] for l in lots), 'revenue_today': revenue_today,
+        'by_lot': lots,
+    })
 
 
 @app.template_filter('when')

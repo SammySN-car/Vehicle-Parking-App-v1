@@ -134,3 +134,83 @@ def test_parking_cost_bills_whole_hours_with_a_minimum_of_one():
     assert parking.parking_cost('2026-01-01 11:50:00', 40, now) == (1, 40)
     assert parking.parking_cost('2026-01-01 09:30:00', 40, now) == (2, 80)
 
+
+
+def parked_user(client, spots=2, vehicle='A1'):
+    """Admin adds a lot; user a@example.com books one spot and stays signed in."""
+    as_admin(client)
+    add_lot(client, spots=spots)
+    client.get('/logout')
+    register(client, 'a@example.com')
+    login(client, 'a@example.com', 'pw12')
+    client.post('/user/book/1', data={'vehicle_number': vehicle})
+
+
+def test_health_reports_ok(client):
+    r = client.get('/health')
+    assert r.status_code == 200 and r.get_json() == {'status': 'ok', 'database': 'ok'}
+
+
+def test_api_requires_sign_in_and_role(client):
+    r = client.get('/api/lots')
+    assert r.status_code == 401 and r.get_json()['error']['code'] == 'unauthenticated'
+    as_admin(client)
+    r = client.get('/api/bookings')
+    assert r.status_code == 403 and r.get_json()['error']['code'] == 'forbidden'
+
+
+def test_api_lots_filters_and_sorts(client):
+    as_admin(client)
+    add_lot(client, spots=2)
+    client.post('/admin/add_lot', data={'prime_location_name': 'Harbour', 'price': 20, 'max_spots': 5, 'address': 'Dock Rd', 'pincode': 400099})
+    assert [l['name'] for l in client.get('/api/lots?sort=price').get_json()['lots']] == ['Harbour', 'Central']
+    assert [l['name'] for l in client.get('/api/lots?min_available=3').get_json()['lots']] == ['Harbour']
+    assert [l['name'] for l in client.get('/api/lots?max_price=30').get_json()['lots']] == ['Harbour']
+    assert [l['name'] for l in client.get('/api/lots?q=400001').get_json()['lots']] == ['Central']
+    body = client.get('/api/lots?q=cent').get_json()
+    assert body['count'] == 1 and body['lots'][0]['available'] == 2
+    assert client.get('/api/lots?sort=bogus').status_code == 400
+    assert client.get('/api/lots?min_available=x').get_json()['error']['code'] == 'invalid_parameter'
+
+
+def test_api_bookings_filter_and_paginate(client):
+    parked_user(client, vehicle='A1')
+    client.post('/user/release/1')
+    client.post('/user/book/1', data={'vehicle_number': 'B2'})
+    body = client.get('/api/bookings').get_json()
+    assert body['total'] == 2 and [b['vehicle_number'] for b in body['bookings']] == ['B2', 'A1']
+    assert [b['vehicle_number'] for b in client.get('/api/bookings?status=open').get_json()['bookings']] == ['B2']
+    assert [b['vehicle_number'] for b in client.get('/api/bookings?status=released').get_json()['bookings']] == ['A1']
+    page2 = client.get('/api/bookings?per_page=1&page=2').get_json()
+    assert page2['total'] == 2 and [b['vehicle_number'] for b in page2['bookings']] == ['A1']
+    assert client.get('/api/bookings?from=2000-01-01&to=2000-01-02').get_json()['total'] == 0
+    assert client.get('/api/bookings?from=31-01-2026').status_code == 400
+    assert client.get('/api/bookings?per_page=500').status_code == 400
+
+
+def test_api_estimate_matches_release_cost(client):
+    parked_user(client)
+    est = client.get('/api/bookings/1/estimate').get_json()
+    assert est['hours'] == 1 and est['cost'] == 40 and est['price_per_hour'] == 40
+    client.post('/user/release/1')
+    assert client.get('/api/bookings/1/estimate').status_code == 409
+    assert client.get('/api/bookings/99/estimate').status_code == 404
+
+
+def test_api_admin_stats(client):
+    parked_user(client)
+    client.get('/logout')
+    as_admin(client)
+    s = client.get('/api/admin/stats').get_json()
+    assert (s['lots'], s['spots'], s['occupied'], s['available'], s['users'], s['active_bookings']) == (1, 2, 1, 1, 1, 1)
+    assert s['occupancy_pct'] == 50.0 and s['revenue_total'] == 0 and s['by_lot'][0]['name'] == 'Central'
+
+
+def test_dashboard_history_filters(client):
+    parked_user(client, vehicle='A1')
+    client.post('/user/release/1')
+    assert b'A1' in client.get('/user/dashboard').data
+    assert b'No bookings match that filter' in client.get('/user/dashboard?from=2000-01-01&to=2000-01-02').data
+    assert b'A1' in client.get('/user/dashboard?lot=1').data
+    r = client.get('/user/dashboard?from=not-a-date')
+    assert r.status_code == 200 and b'A1' in r.data
