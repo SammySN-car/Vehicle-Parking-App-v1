@@ -9,7 +9,6 @@ DEFAULT_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__fi
 def createdatabase(path=DEFAULT_PATH):
     """Create the schema and the admin account. Does nothing if the database exists."""
     if os.path.exists(path):
-        print('path already exists')
         return
     os.makedirs(os.path.dirname(path), exist_ok=True)
     conn = sqlite3.connect(path)
@@ -60,7 +59,6 @@ def createdatabase(path=DEFAULT_PATH):
 
     conn.commit()
     conn.close()
-    print('everything is good')
 
 
 if __name__ == '__main__':

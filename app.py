@@ -15,7 +15,7 @@ app = Flask(__name__)
 app.secret_key = os.getenv('SECRET_KEY', 'dev-only-change-me')
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-# PARKING_DB_PATH lets tests use a throwaway database; the default no longer depends on the working directory.
+# PARKING_DB_PATH lets tests use a throwaway database.
 DB_PATH = os.getenv('PARKING_DB_PATH') or os.path.join(BASE_DIR, 'data', 'parking.db')
 TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 
@@ -28,10 +28,8 @@ def databaseconn():
     return conn
 
 
-# ---------- passwords ----------
-# Passwords used to be stored in plain text. New ones are hashed; an old plain-text
-# password still works once and is replaced by its hash at that login.
-
+# Legacy accounts may still hold a plain-text password; it is accepted once and
+# replaced by its hash at that login.
 def _is_hash(value):
     return isinstance(value, str) and (value.startswith('scrypt:') or value.startswith('pbkdf2:'))
 
@@ -39,8 +37,6 @@ def _is_hash(value):
 def password_ok(stored, given):
     return check_password_hash(stored, given) if _is_hash(stored) else stored == given
 
-
-# ---------- access ----------
 
 def role_required(role):
     def decorator(fn):
@@ -71,8 +67,6 @@ def bars(rows, value_keys):
         out.append(r)
     return out
 
-
-# ---------- auth ----------
 
 @app.route("/")
 def redirectlogin():
@@ -106,8 +100,7 @@ def login():
 
 @app.route("/forgotpass", methods=['GET', 'POST'])
 def forgotpass():
-    # Knowing an email address used to be enough to set anyone's password.
-    # Now the name and pincode on the account must match too.
+    # The name and pincode must match too, so an email address alone cannot reset a password.
     if request.method == 'POST':
         email = request.form['email_id'].strip()
         name = request.form.get('full_name', '').strip()
@@ -169,7 +162,6 @@ def register():
             conn.close()
         flash('Account created. Sign in to book a spot.', 'ok')
         return redirect('/login')
-    # The template file is register.html; "Register.html" failed on case-sensitive systems.
     return render_template('register.html', form={})
 
 
@@ -178,8 +170,6 @@ def logout():
     session.clear()
     return redirect('/login')
 
-
-# ---------- admin ----------
 
 def lot_counts(conn, lot_id):
     a = conn.execute("select count(*) from Parking_spot where lot_id=? and status='A'", (lot_id,)).fetchone()[0]
@@ -259,7 +249,7 @@ def edit_parking_lot(lot_id):
             return render_template('edit_parking.html', lot=lot), 400
         current = conn.execute("select count(*) from Parking_spot where lot_id=?", (lot_id,)).fetchone()[0]
         if v['max_spots'] < current:
-            free = conn.execute("select count(*) from Parking_spot where lot_id=? and status='A'", (lot_id,)).fetchone()[0]
+            free, _ = lot_counts(conn, lot_id)
             remove = current - v['max_spots']
             if remove > free:
                 conn.close()
@@ -281,7 +271,6 @@ def edit_parking_lot(lot_id):
 @app.route('/admin/delete_lot/<int:lot_id>', methods=['GET', 'POST'])
 @role_required('admin')
 def delete_lot(lot_id):
-    # Opening this address used to delete the lot straight away; now it asks first.
     conn = databaseconn()
     lot = conn.execute('select * from Parking_lot where id=?', (lot_id,)).fetchone()
     if not lot:
@@ -372,8 +361,6 @@ def admin_serach():
 @app.route('/admin/summary')
 @role_required('admin')
 def admin_summary():
-    # Charts are drawn in HTML per request. They used to be PNG files shared by every
-    # visitor in static/, so one person could see another's chart.
     conn = databaseconn()
     rows = []
     for lot in conn.execute("select * from Parking_lot order by id").fetchall():
@@ -403,7 +390,7 @@ def edit_profile():
             flash('Fill in your name, address and a numeric pincode.', 'error')
             return redirect(request.path)
         conn.execute("update USERS set Full_name=?,Address=?,Pincode=? where id=?", (full_name, address, int(pincode), user_id))
-        # Leaving the password empty keeps the current one (it used to be required, forcing a change).
+        # Leaving the password empty keeps the current one.
         if password:
             conn.execute("update USERS set Password=? where id=?", (generate_password_hash(password), user_id))
         conn.commit()
@@ -415,8 +402,6 @@ def edit_profile():
     conn.close()
     return render_template('edit_profile.html', user=user)
 
-
-# ---------- user ----------
 
 @app.route("/user/dashboard", methods=['GET', 'POST'])
 @role_required('user')
@@ -448,7 +433,6 @@ def user_book(lot_id):
     lot = conn.execute("select * from Parking_lot where id=?", (lot_id,)).fetchone()
     spot = conn.execute("select * from Parking_spot where lot_id=? and status='A' order by id", (lot_id,)).fetchone()
     if not lot or not spot:
-        # A full lot used to crash here.
         conn.close()
         flash('That lot has no free spots right now.' if lot else 'That lot does not exist.', 'error')
         return redirect('/user/dashboard')
@@ -469,7 +453,7 @@ def user_book(lot_id):
         conn.close()
         flash(f"Booked a spot at {lot['prime_location_name']} for {vehicle}.", 'ok')
         return redirect('/user/dashboard')
-    available = conn.execute("select count(*) from Parking_spot where lot_id=? and status='A'", (lot_id,)).fetchone()[0]
+    available, _ = lot_counts(conn, lot_id)
     conn.close()
     return render_template('user_book.html', lot=lot, spot=spot, available=available)
 
@@ -481,7 +465,7 @@ def user_release(reservation_id):
     reservation = conn.execute("""select r.*, ps.lot_id, pl.prime_location_name, pl.Price from Reserve_parking_spot r
                                   join Parking_spot ps on ps.id=r.spot_id join Parking_lot pl on pl.id=ps.lot_id
                                   where r.id=?""", (reservation_id,)).fetchone()
-    # Only the person who booked can see or release a reservation (anyone could before).
+    # Only the person who booked can see or release a reservation.
     if not reservation or reservation['user_id'] != session['user_id']:
         conn.close()
         flash('That booking was not found.', 'error')
@@ -513,7 +497,7 @@ def user_summary():
                            from Reserve_parking_spot r join Parking_spot ps on ps.id=r.spot_id join Parking_lot pl on pl.id=ps.lot_id
                            where r.user_id=? and r.Leaving_timestamp is not null group by pl.id order by used desc""", (session['user_id'],)).fetchall()
     conn.close()
-    rows = bars([dict(r) for r in rows], ['used'])
+    rows = bars(rows, ['used'])
     return render_template('user_summary.html', rows=rows, visits=sum(r['used'] for r in rows), spent=sum(r['spent'] for r in rows))
 
 
