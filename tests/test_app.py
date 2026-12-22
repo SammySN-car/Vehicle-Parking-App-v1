@@ -247,7 +247,8 @@ def run_before(monkeypatch, sql_start, action):
             self._conn = conn
 
         def execute(self, sql, *args):
-            if pending and sql.strip().lower().startswith(sql_start.lower()):
+            starts = (sql_start,) if isinstance(sql_start, str) else sql_start
+            if pending and sql.strip().lower().startswith(tuple(x.lower() for x in starts)):
                 pending.pop()()
             return self._conn.execute(sql, *args)
 
@@ -342,3 +343,20 @@ def test_admin_pages_use_a_fixed_number_of_queries(client, monkeypatch):
         client.post('/admin/search', data={'search_by': 'location', 'search_term': '4000'})
         assert len(statements) <= 2
     assert [(r['available'], r['occupied']) for r in seen[-1]['results']][0] == (2, 1)
+
+
+def test_shrinking_a_lot_while_drivers_book_keeps_capacity_in_step(client, monkeypatch):
+    as_admin(client)
+    add_lot(client, spots=3)
+
+    def take_spots():
+        with db() as c:
+            c.execute("update Parking_spot set status='O' where lot_id=1")
+            c.commit()
+
+    run_before(monkeypatch, ('BEGIN', 'DELETE'), take_spots)
+    client.post('/admin/edit_lot/1', data={'prime_location_name': 'Central', 'price': 40, 'max_spots': 2,
+                                          'address': 'Main Rd', 'pincode': 400001})
+    with db() as c:
+        spots = c.execute('select count(*) from Parking_spot where lot_id=1').fetchone()[0]
+        assert c.execute('select maximum_number_of_spots from Parking_lot where id=1').fetchone()[0] == spots

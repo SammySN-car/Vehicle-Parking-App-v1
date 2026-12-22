@@ -321,6 +321,9 @@ def edit_parking_lot(lot_id):
             conn.close()
             flash(error, 'error')
             return render_template('edit_parking.html', lot=lot), 400
+        # Count and resize under the write lock, so bookings made meanwhile cannot leave the
+        # lot with more spots than its stored capacity.
+        conn.execute('BEGIN IMMEDIATE')
         current = conn.execute("select count(*) from Parking_spot where lot_id=?", (lot_id,)).fetchone()[0]
         if v['max_spots'] < current:
             free, _ = lot_counts(conn, lot_id)
