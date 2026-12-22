@@ -126,3 +126,11 @@ def test_lookup_indexes_exist(client):
     with db() as c:
         names = {r[0] for r in c.execute("select name from sqlite_master where type='index'")}
     assert {'idx_spot_lot_status', 'idx_reserve_user', 'idx_reserve_spot', 'idx_reserve_vehicle'} <= names
+
+
+def test_parking_cost_bills_whole_hours_with_a_minimum_of_one():
+    from datetime import datetime
+    now = datetime(2026, 1, 1, 12, 0, 0)
+    assert parking.parking_cost('2026-01-01 11:50:00', 40, now) == (1, 40)
+    assert parking.parking_cost('2026-01-01 09:30:00', 40, now) == (2, 80)
+

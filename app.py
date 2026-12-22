@@ -63,6 +63,13 @@ def home_for(role):
     return '/admin/dashboard' if role == 'admin' else '/user/dashboard'
 
 
+def parking_cost(parked_at, price, now):
+    """Hours billed (whole hours, at least one) and the cost for a stay that started at `parked_at`."""
+    start = datetime.strptime(parked_at, TIME_FORMAT)
+    hours = max(1, int((now - start).total_seconds() // 3600))
+    return hours, hours * price
+
+
 def bars(rows, value_keys):
     """Scale rows for the HTML bar charts: adds `<key>_pct` for each value key."""
     peak = max([1] + [sum(r[k] for k in value_keys) for r in rows])
@@ -453,9 +460,13 @@ def user_book(lot_id):
             conn.close()
             flash(f'{vehicle} is already parked.', 'error')
             return redirect(request.path)
+        # Claim the spot only if it is still free, so two drivers booking at once cannot share it.
+        if conn.execute("update Parking_spot set status='O' where id=? and status='A'", (spot['id'],)).rowcount != 1:
+            conn.close()
+            flash('That spot was just taken. Try again.', 'error')
+            return redirect(request.path)
         conn.execute("insert into Reserve_parking_spot (spot_id,user_id,vehicle_number,Parking_timestamp) values (?,?,?,?)",
                      (spot['id'], session['user_id'], vehicle, datetime.now().strftime(TIME_FORMAT)))
-        conn.execute("update Parking_spot set status='O' where id=?", (spot['id'],))
         conn.commit()
         conn.close()
         flash(f"Booked a spot at {lot['prime_location_name']} for {vehicle}.", 'ok')
@@ -482,9 +493,7 @@ def user_release(reservation_id):
         flash('That booking is already released.', 'error')
         return redirect('/user/dashboard')
     now = datetime.now()
-    start = datetime.strptime(reservation["Parking_timestamp"], TIME_FORMAT)
-    hours = max(1, int((now - start).total_seconds() // 3600))
-    cost = hours * reservation['Price']
+    hours, cost = parking_cost(reservation['Parking_timestamp'], reservation['Price'], now)
     if request.method == 'POST':
         conn.execute("update Reserve_parking_spot set Leaving_timestamp=?,Parking_cost=? where id=?", (now.strftime(TIME_FORMAT), cost, reservation_id))
         conn.execute("update Parking_spot set status='A' where id=?", (reservation['spot_id'],))
