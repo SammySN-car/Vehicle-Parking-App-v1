@@ -182,7 +182,8 @@ def register():
             if find_user(conn, form['email']):
                 raise sqlite3.IntegrityError('duplicate email')
             conn.execute("INSERT INTO USERS (Full_name,Email_id,Password,Address,Pincode) VALUES (?,?,?,?,?)",
-                         (form['full_name'], form['email'], generate_password_hash(form['password']), form['address'], int(form['pincode'])))
+                         (form['full_name'], form['email'], generate_password_hash(form['password']), form['address'],
+                          int(form['pincode'])))
             conn.commit()
         except sqlite3.IntegrityError:
             flash('An account with this email already exists.', 'error')
@@ -208,7 +209,8 @@ def lot_counts(conn, lot_id):
 
 def lot_stats(conn):
     """One row per lot: capacity, free and taken spots, completed bookings and revenue."""
-    return conn.execute("""select pl.id, pl.prime_location_name as name, pl.Price as price, pl.maximum_number_of_spots as capacity,
+    return conn.execute("""select pl.id, pl.prime_location_name as name, pl.Price as price,
+        pl.maximum_number_of_spots as capacity,
         (select count(*) from Parking_spot ps where ps.lot_id=pl.id and ps.status='A') as available,
         (select count(*) from Parking_spot ps where ps.lot_id=pl.id and ps.status='O') as occupied,
         (select count(*) from Reserve_parking_spot r join Parking_spot ps on ps.id=r.spot_id
@@ -262,8 +264,8 @@ def admind():
         spots = spots_by_lot.get(lot['id'], [])
         available = sum(1 for s in spots if s['status'] == 'A')
         full_lots.append({'lot': lot, 'spots': spots, 'available': available, 'occupied': len(spots) - available})
-    totals = {'lots': len(full_lots), 'spots': sum(len(l['spots']) for l in full_lots),
-              'free': sum(l['available'] for l in full_lots), 'taken': sum(l['occupied'] for l in full_lots)}
+    totals = {'lots': len(full_lots), 'spots': sum(len(x['spots']) for x in full_lots),
+              'free': sum(x['available'] for x in full_lots), 'taken': sum(x['occupied'] for x in full_lots)}
     return render_template('admin_dashboard.html', lots=full_lots, totals=totals)
 
 
@@ -295,7 +297,8 @@ def add_parking_lot():
             flash(error, 'error')
             return render_template('add_parking_lot.html', lot=request.form), 400
         conn = databaseconn()
-        cur = conn.execute("INSERT INTO Parking_lot (prime_location_name,Price,Address,Pincode,maximum_number_of_spots) VALUES (?,?,?,?,?)",
+        cur = conn.execute("INSERT INTO Parking_lot (prime_location_name,Price,Address,Pincode,"
+                           "maximum_number_of_spots) VALUES (?,?,?,?,?)",
                            (v['prime_location_name'], v['price'], v['address'], v['pincode'], v['max_spots']))
         lot_id = cur.lastrowid
         conn.executemany("INSERT INTO Parking_spot (lot_id) VALUES (?)", [(lot_id,)] * v['max_spots'])
@@ -332,10 +335,12 @@ def edit_parking_lot(lot_id):
                 conn.close()
                 flash('Some of those spots are taken. Keep more spots, or wait until cars leave.', 'error')
                 return render_template('edit_parking.html', lot=lot), 409
-            conn.execute("DELETE FROM Parking_spot WHERE id IN (SELECT id FROM Parking_spot WHERE lot_id=? AND status='A' ORDER BY id DESC LIMIT ?)", (lot_id, remove))
+            conn.execute("DELETE FROM Parking_spot WHERE id IN (SELECT id FROM Parking_spot "
+                         "WHERE lot_id=? AND status='A' ORDER BY id DESC LIMIT ?)", (lot_id, remove))
         elif v['max_spots'] > current:
             conn.executemany("INSERT INTO Parking_spot (lot_id) VALUES (?)", [(lot_id,)] * (v['max_spots'] - current))
-        conn.execute("update Parking_lot set prime_location_name=?,Price=?,Address=?,Pincode=?,maximum_number_of_spots=? where id=?",
+        conn.execute("update Parking_lot set prime_location_name=?,Price=?,Address=?,Pincode=?,"
+                     "maximum_number_of_spots=? where id=?",
                      (v['prime_location_name'], v['price'], v['address'], v['pincode'], v['max_spots'], lot_id))
         conn.commit()
         conn.close()
@@ -363,7 +368,8 @@ def delete_lot(lot_id):
             conn.close()
             flash('Some spots in this lot are taken. Delete it after every car has left.', 'error')
             return redirect('/admin/dashboard')
-        conn.execute("delete from Reserve_parking_spot where spot_id in (select id from Parking_spot where lot_id=?)", (lot_id,))
+        conn.execute("delete from Reserve_parking_spot where spot_id in (select id from Parking_spot where lot_id=?)",
+                     (lot_id,))
         conn.execute("delete from Parking_spot where lot_id=?", (lot_id,))
         conn.execute("delete from Parking_lot where id=?", (lot_id,))
         conn.commit()
@@ -378,7 +384,8 @@ def delete_lot(lot_id):
 @role_required('admin')
 def view_delete_parking_spot(spot_id):
     conn = databaseconn()
-    spot = conn.execute('select ps.*, pl.prime_location_name from Parking_spot ps join Parking_lot pl on pl.id=ps.lot_id where ps.id=?', (spot_id,)).fetchone()
+    spot = conn.execute('select ps.*, pl.prime_location_name from Parking_spot ps '
+                        'join Parking_lot pl on pl.id=ps.lot_id where ps.id=?', (spot_id,)).fetchone()
     if not spot:
         conn.close()
         flash('That spot does not exist.', 'error')
@@ -387,7 +394,8 @@ def view_delete_parking_spot(spot_id):
     if spot['status'] == 'O':
         # The open reservation, not the spot's first-ever one.
         occupied = conn.execute("""select r.*, u.Full_name from Reserve_parking_spot r join USERS u on u.id=r.user_id
-                                   where r.spot_id=? and r.Leaving_timestamp is null order by r.id desc""", (spot_id,)).fetchone()
+                                   where r.spot_id=? and r.Leaving_timestamp is null order by r.id desc""",
+                                (spot_id,)).fetchone()
     if request.method == 'POST':
         # Delete only while still free: a driver may have booked it since the page was read.
         if conn.execute("delete from Parking_spot where id=? and status='A'", (spot_id,)).rowcount != 1:
@@ -396,7 +404,8 @@ def view_delete_parking_spot(spot_id):
             return redirect(url_for('view_delete_parking_spot', spot_id=spot_id))
         conn.execute("delete from Reserve_parking_spot where spot_id=?", (spot_id,))
         # Keep the lot's capacity in step with its spots.
-        conn.execute("update Parking_lot set maximum_number_of_spots=maximum_number_of_spots-1 where id=? and maximum_number_of_spots>0", (spot['lot_id'],))
+        conn.execute("update Parking_lot set maximum_number_of_spots=maximum_number_of_spots-1 "
+                     "where id=? and maximum_number_of_spots>0", (spot['lot_id'],))
         conn.commit()
         conn.close()
         flash(f'Removed spot {spot_id}.', 'ok')
@@ -410,7 +419,8 @@ def view_delete_parking_spot(spot_id):
 def viewusers():
     conn = databaseconn()
     users = conn.execute("""select u.id,u.Email_id,u.Full_name,u.Address,u.Pincode,
-                            (select count(*) from Reserve_parking_spot r where r.user_id=u.id and r.Leaving_timestamp is null) as parked
+                            (select count(*) from Reserve_parking_spot r
+                             where r.user_id=u.id and r.Leaving_timestamp is null) as parked
                             from USERS u where role!='admin' order by u.id""").fetchall()
     conn.close()
     return render_template('view_users.html', users=users)
@@ -429,7 +439,8 @@ def admin_serach():
         else:
             search_type = 'location'
             lots = conn.execute(
-                "select pl.*, (select count(*) from Parking_spot ps where ps.lot_id=pl.id and ps.status='A') as available,"
+                "select pl.*,"
+                " (select count(*) from Parking_spot ps where ps.lot_id=pl.id and ps.status='A') as available,"
                 " (select count(*) from Parking_spot ps where ps.lot_id=pl.id and ps.status='O') as occupied"
                 " from Parking_lot pl where pl.prime_location_name like ? or CAST(pl.Pincode as TEXT) like ?",
                 (f'%{search_term}%', f'%{search_term}%')).fetchall()
@@ -445,7 +456,8 @@ def admin_summary():
     rows = lot_stats(conn)
     conn.close()
     totals = {k: sum(r[k] for r in rows) for k in ('available', 'occupied', 'revenue')}
-    return render_template('admin_summary.html', spots=bars(rows, ['available', 'occupied']), revenue=bars(rows, ['revenue']), totals=totals)
+    return render_template('admin_summary.html', spots=bars(rows, ['available', 'occupied']),
+                           revenue=bars(rows, ['revenue']), totals=totals)
 
 
 @app.route('/admin/edit_profile', methods=['GET', 'POST'])
@@ -464,7 +476,8 @@ def edit_profile():
             conn.close()
             flash('Fill in your name, address and a numeric pincode.', 'error')
             return redirect(request.path)
-        conn.execute("update USERS set Full_name=?,Address=?,Pincode=? where id=?", (full_name, address, int(pincode), user_id))
+        conn.execute("update USERS set Full_name=?,Address=?,Pincode=? where id=?",
+                     (full_name, address, int(pincode), user_id))
         # Leaving the password empty keeps the current one.
         if password:
             conn.execute("update USERS set Password=? where id=?", (generate_password_hash(password), user_id))
@@ -497,7 +510,8 @@ def userd():
                               where r.user_id=? order by pl.prime_location_name""", (user_id,)).fetchall()
     booked = conn.execute("""select r.*, pl.prime_location_name, pl.Price from Reserve_parking_spot r
                              join Parking_spot ps on ps.id=r.spot_id join Parking_lot pl on pl.id=ps.lot_id
-                             where r.user_id=? and r.Leaving_timestamp is null order by r.id desc""", (user_id,)).fetchall()
+                             where r.user_id=? and r.Leaving_timestamp is null order by r.id desc""",
+                          (user_id,)).fetchall()
     search_term = request.form.get('search_term', '').strip() if request.method == 'POST' else ''
     query = """select pl.*, (select count(*) from Parking_spot ps where ps.lot_id=pl.id and ps.status='A') as Available
                from Parking_lot pl"""
@@ -527,7 +541,8 @@ def user_book(lot_id):
             conn.close()
             flash('Enter a vehicle number.', 'error')
             return redirect(request.path)
-        if conn.execute("select 1 from Reserve_parking_spot where vehicle_number=? and Leaving_timestamp is null", (vehicle,)).fetchone():
+        if conn.execute("select 1 from Reserve_parking_spot where vehicle_number=? and Leaving_timestamp is null",
+                        (vehicle,)).fetchone():
             conn.close()
             flash(f'{vehicle} is already parked.', 'error')
             return redirect(request.path)
@@ -536,7 +551,8 @@ def user_book(lot_id):
             conn.close()
             flash('That spot was just taken. Try again.', 'error')
             return redirect(request.path)
-        conn.execute("insert into Reserve_parking_spot (spot_id,user_id,vehicle_number,Parking_timestamp) values (?,?,?,?)",
+        conn.execute("insert into Reserve_parking_spot (spot_id,user_id,vehicle_number,Parking_timestamp) "
+                     "values (?,?,?,?)",
                      (spot['id'], session['user_id'], vehicle, datetime.now().strftime(TIME_FORMAT)))
         conn.commit()
         conn.close()
@@ -581,19 +597,24 @@ def user_release(reservation_id):
         flash(f'Released. You paid ₹{cost}.', 'ok')
         return redirect('/user/dashboard')
     conn.close()
-    return render_template('user_release.html', reservation=reservation, leaving_time=now.strftime(TIME_FORMAT), cost=cost, hours=hours)
+    return render_template('user_release.html', reservation=reservation, leaving_time=now.strftime(TIME_FORMAT),
+                           cost=cost, hours=hours)
 
 
 @app.route('/user/summary')
 @role_required('user')
 def user_summary():
     conn = databaseconn()
-    rows = conn.execute("""select pl.prime_location_name as name, count(*) as used, coalesce(sum(r.Parking_cost),0) as spent
-                           from Reserve_parking_spot r join Parking_spot ps on ps.id=r.spot_id join Parking_lot pl on pl.id=ps.lot_id
-                           where r.user_id=? and r.Leaving_timestamp is not null group by pl.id order by used desc""", (session['user_id'],)).fetchall()
+    rows = conn.execute("""select pl.prime_location_name as name, count(*) as used,
+                           coalesce(sum(r.Parking_cost),0) as spent
+                           from Reserve_parking_spot r join Parking_spot ps on ps.id=r.spot_id
+                           join Parking_lot pl on pl.id=ps.lot_id
+                           where r.user_id=? and r.Leaving_timestamp is not null group by pl.id order by used desc""",
+                        (session['user_id'],)).fetchall()
     conn.close()
     rows = bars(rows, ['used'])
-    return render_template('user_summary.html', rows=rows, visits=sum(r['used'] for r in rows), spent=sum(r['spent'] for r in rows))
+    return render_template('user_summary.html', rows=rows, visits=sum(r['used'] for r in rows),
+                           spent=sum(r['spent'] for r in rows))
 
 
 def api_error(status, code, message):
@@ -623,13 +644,16 @@ def int_arg(name, default=None, minimum=0, maximum=None):
         raise ValueError(f'{name} must be a whole number.')
     value = int(raw)
     if value < minimum or (maximum is not None and value > maximum):
-        raise ValueError(f'{name} must be between {minimum} and {maximum}.' if maximum is not None else f'{name} must be at least {minimum}.')
+        if maximum is None:
+            raise ValueError(f'{name} must be at least {minimum}.')
+        raise ValueError(f'{name} must be between {minimum} and {maximum}.')
     return value
 
 
 def booking_json(r):
     return {'id': r['id'], 'lot_id': r['lot_id'], 'lot': r['prime_location_name'], 'spot_id': r['spot_id'],
-            'vehicle_number': r['vehicle_number'], 'parked_at': r['Parking_timestamp'], 'left_at': r['Leaving_timestamp'],
+            'vehicle_number': r['vehicle_number'], 'parked_at': r['Parking_timestamp'],
+            'left_at': r['Leaving_timestamp'],
             'cost': r['Parking_cost'], 'price_per_hour': r['Price'], 'open': r['Leaving_timestamp'] is None}
 
 
@@ -650,7 +674,8 @@ LOT_SORTS = {'name': 'name', 'price': 'price, name', 'available': 'available des
 @app.route('/api/lots')
 @api_auth()
 def api_lots():
-    """Lots with free-spot counts. Filters: q (name or pincode), min_available, max_price; sort: name|price|available."""
+    """Lots with free-spot counts. Filters: q (name or pincode), min_available, max_price;
+    sort: name|price|available."""
     q = request.args.get('q', '').strip()
     sort = request.args.get('sort', 'name')
     if sort not in LOT_SORTS:
@@ -683,7 +708,8 @@ def api_lots():
 @app.route('/api/bookings')
 @api_auth('user')
 def api_bookings():
-    """The signed-in user's bookings. Filters: status (open|released|all), lot_id, from, to (YYYY-MM-DD); page, per_page."""
+    """The signed-in user's bookings. Filters: status (open|released|all), lot_id, from, to (YYYY-MM-DD);
+    page, per_page."""
     status = request.args.get('status', 'all')
     if status not in ('open', 'released', 'all'):
         return api_error(400, 'invalid_parameter', 'status must be open, released or all.')
@@ -694,7 +720,8 @@ def api_bookings():
     except ValueError as e:
         return api_error(400, 'invalid_parameter', str(e))
     try:
-        day_from, day_to = parse_day(request.args.get('from', '').strip()), parse_day(request.args.get('to', '').strip())
+        day_from = parse_day(request.args.get('from', '').strip())
+        day_to = parse_day(request.args.get('to', '').strip())
     except ValueError:
         return api_error(400, 'invalid_parameter', 'from and to must be dates like 2026-01-31.')
     sql, params = booking_query(session['user_id'], status, lot_id, day_from, day_to)
@@ -733,17 +760,18 @@ def api_admin_stats():
     lots = [dict(r) for r in lot_stats(conn)]
     users = conn.execute("select count(*) from USERS where role='user'").fetchone()[0]
     active = conn.execute("select count(*) from Reserve_parking_spot where Leaving_timestamp is null").fetchone()[0]
-    revenue_today = conn.execute("select coalesce(sum(Parking_cost),0) from Reserve_parking_spot where Leaving_timestamp >= ?",
+    revenue_today = conn.execute("select coalesce(sum(Parking_cost),0) from Reserve_parking_spot "
+                                 "where Leaving_timestamp >= ?",
                                  (today,)).fetchone()[0]
     conn.close()
-    spots = sum(l['available'] + l['occupied'] for l in lots)
-    occupied = sum(l['occupied'] for l in lots)
+    spots = sum(x['available'] + x['occupied'] for x in lots)
+    occupied = sum(x['occupied'] for x in lots)
     return jsonify({
         'lots': len(lots), 'spots': spots, 'available': spots - occupied, 'occupied': occupied,
         'occupancy_pct': round(100 * occupied / spots, 1) if spots else 0.0,
         'users': users, 'active_bookings': active,
-        'completed_bookings': sum(l['completed'] for l in lots),
-        'revenue_total': sum(l['revenue'] for l in lots), 'revenue_today': revenue_today,
+        'completed_bookings': sum(x['completed'] for x in lots),
+        'revenue_total': sum(x['revenue'] for x in lots), 'revenue_today': revenue_today,
         'by_lot': lots,
     })
 

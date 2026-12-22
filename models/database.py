@@ -70,7 +70,8 @@ def createdatabase(path=DEFAULT_PATH):
 
     # The admin password is stored hashed; set ADMIN_PASSWORD to choose it.
     c.execute("INSERT INTO USERS (Full_name,Email_id,Password,Address,Pincode,role) VALUES (?,?,?,?,?,?)",
-              ('ADMIN', 'ADMIN@gmail.com', generate_password_hash(os.getenv('ADMIN_PASSWORD', 'ADMIN123')), 'ADMINS HOME', 0, 'admin'))
+              ('ADMIN', 'ADMIN@gmail.com', generate_password_hash(os.getenv('ADMIN_PASSWORD', 'ADMIN123')),
+               'ADMINS HOME', 0, 'admin'))
 
     conn.commit()
     ensure_indexes(conn)

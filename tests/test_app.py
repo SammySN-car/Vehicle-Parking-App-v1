@@ -29,7 +29,8 @@ def db():
 
 
 def register(client, email, name='Asha', pincode='400001'):
-    return client.post('/register', data={'email': email, 'password': 'pw12', 'full_name': name, 'address': '1 Road', 'pincode': pincode})
+    return client.post('/register', data={'email': email, 'password': 'pw12', 'full_name': name, 'address': '1 Road',
+                                          'pincode': pincode})
 
 
 def login(client, email, password):
@@ -41,7 +42,8 @@ def as_admin(client):
 
 
 def add_lot(client, spots=2):
-    client.post('/admin/add_lot', data={'prime_location_name': 'Central', 'price': 40, 'max_spots': spots, 'address': 'Main Rd', 'pincode': 400001})
+    client.post('/admin/add_lot', data={'prime_location_name': 'Central', 'price': 40, 'max_spots': spots,
+                                        'address': 'Main Rd', 'pincode': 400001})
 
 
 def test_passwords_are_hashed_and_plain_text_ones_upgrade(client):
@@ -58,8 +60,10 @@ def test_passwords_are_hashed_and_plain_text_ones_upgrade(client):
 
 def test_password_reset_needs_name_and_pincode(client):
     register(client, 'a@example.com', name='Asha K', pincode='400001')
-    assert client.post('/forgotpass', data={'email_id': 'a@example.com', 'full_name': 'Someone', 'pincode': '400001'}).status_code == 400
-    assert client.post('/forgotpass', data={'email_id': 'a@example.com', 'full_name': 'asha k', 'pincode': '400001'}).status_code == 302
+    assert client.post('/forgotpass', data={'email_id': 'a@example.com', 'full_name': 'Someone',
+                                            'pincode': '400001'}).status_code == 400
+    assert client.post('/forgotpass', data={'email_id': 'a@example.com', 'full_name': 'asha k',
+                                            'pincode': '400001'}).status_code == 302
 
 
 def test_only_the_driver_can_release_and_only_once(client):
@@ -108,7 +112,8 @@ def test_delete_lot_asks_first(client):
 def test_every_page_renders(client):
     as_admin(client)
     add_lot(client)
-    for path in ['/admin/dashboard', '/admin/users', '/admin/search', '/admin/summary', '/admin/edit_profile', '/admin/edit_lot/1', '/admin/spot/1', '/admin/add_lot']:
+    for path in ['/admin/dashboard', '/admin/users', '/admin/search', '/admin/summary', '/admin/edit_profile',
+                 '/admin/edit_lot/1', '/admin/spot/1', '/admin/add_lot']:
         assert client.get(path).status_code == 200, path
     client.get('/logout')
     for path in ['/login', '/register', '/forgotpass']:
@@ -162,11 +167,12 @@ def test_api_requires_sign_in_and_role(client):
 def test_api_lots_filters_and_sorts(client):
     as_admin(client)
     add_lot(client, spots=2)
-    client.post('/admin/add_lot', data={'prime_location_name': 'Harbour', 'price': 20, 'max_spots': 5, 'address': 'Dock Rd', 'pincode': 400099})
-    assert [l['name'] for l in client.get('/api/lots?sort=price').get_json()['lots']] == ['Harbour', 'Central']
-    assert [l['name'] for l in client.get('/api/lots?min_available=3').get_json()['lots']] == ['Harbour']
-    assert [l['name'] for l in client.get('/api/lots?max_price=30').get_json()['lots']] == ['Harbour']
-    assert [l['name'] for l in client.get('/api/lots?q=400001').get_json()['lots']] == ['Central']
+    client.post('/admin/add_lot', data={'prime_location_name': 'Harbour', 'price': 20, 'max_spots': 5,
+                                        'address': 'Dock Rd', 'pincode': 400099})
+    assert [x['name'] for x in client.get('/api/lots?sort=price').get_json()['lots']] == ['Harbour', 'Central']
+    assert [x['name'] for x in client.get('/api/lots?min_available=3').get_json()['lots']] == ['Harbour']
+    assert [x['name'] for x in client.get('/api/lots?max_price=30').get_json()['lots']] == ['Harbour']
+    assert [x['name'] for x in client.get('/api/lots?q=400001').get_json()['lots']] == ['Central']
     body = client.get('/api/lots?q=cent').get_json()
     assert body['count'] == 1 and body['lots'][0]['available'] == 2
     assert client.get('/api/lots?sort=bogus').status_code == 400
@@ -202,7 +208,8 @@ def test_api_admin_stats(client):
     client.get('/logout')
     as_admin(client)
     s = client.get('/api/admin/stats').get_json()
-    assert (s['lots'], s['spots'], s['occupied'], s['available'], s['users'], s['active_bookings']) == (1, 2, 1, 1, 1, 1)
+    counts = (s['lots'], s['spots'], s['occupied'], s['available'], s['users'], s['active_bookings'])
+    assert counts == (1, 2, 1, 1, 1, 1)
     assert s['occupancy_pct'] == 50.0 and s['revenue_total'] == 0 and s['by_lot'][0]['name'] == 'Central'
 
 
@@ -223,7 +230,8 @@ def test_concurrent_release_does_not_free_a_rebooked_spot(client, monkeypatch):
     def release_in_between(*args):
         # Another request releases the booking and a new driver takes the spot while this one runs.
         with db() as c:
-            c.execute("update Reserve_parking_spot set Leaving_timestamp='2026-01-01 10:00:00', Parking_cost=40 where id=1")
+            c.execute("update Reserve_parking_spot set Leaving_timestamp='2026-01-01 10:00:00', Parking_cost=40 "
+                      "where id=1")
             c.execute("insert into Reserve_parking_spot (spot_id,user_id,vehicle_number,Parking_timestamp) "
                       "values (1,2,'B2','2026-01-01 10:05:00')")
             c.commit()
@@ -238,7 +246,8 @@ def test_concurrent_release_does_not_free_a_rebooked_spot(client, monkeypatch):
 
 
 def run_before(monkeypatch, sql_start, action):
-    """Run `action` once, just before the app's first statement starting with `sql_start`, as a concurrent request would."""
+    """Run `action` once, just before the app's first statement starting with `sql_start`,
+    as a concurrent request would."""
     real = parking.databaseconn
     pending = [action]
 
@@ -296,7 +305,8 @@ def test_email_case_does_not_split_accounts(client):
         assert c.execute("select count(*) from USERS where role='user'").fetchone()[0] == 1
     assert login(client, 'admin@gmail.com', 'ADMIN123').status_code == 302
     client.get('/logout')
-    assert client.post('/forgotpass', data={'email_id': 'ASHA@EXAMPLE.COM', 'full_name': 'Asha', 'pincode': '400001'}).status_code == 302
+    assert client.post('/forgotpass', data={'email_id': 'ASHA@EXAMPLE.COM', 'full_name': 'Asha',
+                                            'pincode': '400001'}).status_code == 302
 
 
 def test_missing_secret_key_does_not_fall_back_to_a_known_value(tmp_path):
