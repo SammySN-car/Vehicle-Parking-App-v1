@@ -9,6 +9,8 @@ A server-rendered Flask application for booking parking slots. Admins manage lot
 - **Booking flow** — search by location/pincode, book first available spot, release with cost = hours × lot price
 - **Admin search** — find users or lots; live available/occupied counts
 - **Summary charts** — occupancy and revenue bars drawn in HTML for each request
+- **History filters** — users filter finished bookings by lot and date range on the dashboard
+- **JSON API** — lot search, booking history, release-cost estimate, admin stats and a health check (see below)
 
 ## Tech stack
 
@@ -48,6 +50,19 @@ Open http://127.0.0.1:5000 — redirects to `/login`. The database is created on
 
 Run the app from the repository root. `vehicle_parking_app_24f2006661/` is the original course-submission copy of `app.py`; it has no templates of its own and is not maintained.
 
+## JSON API
+
+All `/api/*` routes use the normal session cookie (sign in through `/login` first). Errors come back as
+`{"error": {"code": "...", "message": "..."}}` with status 400, 401, 403, 404 or 409.
+
+| Route | Who | What |
+|-------|-----|------|
+| `GET /health` | anyone | `{"status": "ok", "database": "ok"}`, or 503 if the database cannot be opened |
+| `GET /api/lots` | signed in | Lots with free-spot counts. Query: `q` (name or pincode), `min_available`, `max_price`, `sort=name\|price\|available` |
+| `GET /api/bookings` | user | Your bookings. Query: `status=open\|released\|all`, `lot_id`, `from`, `to` (`YYYY-MM-DD`, inclusive), `page`, `per_page` (max 100) |
+| `GET /api/bookings/<id>/estimate` | user | What releasing an open booking now would cost (409 once released) |
+| `GET /api/admin/stats` | admin | Occupancy %, active and completed bookings, total and today's revenue, per-lot breakdown |
+
 ## Tests
 
 ```bash
@@ -55,7 +70,7 @@ pip install pytest
 python -m pytest tests
 ```
 
-The tests use a throwaway database (`PARKING_DB_PATH`) and cover password hashing and the upgrade of old plain-text passwords, the reset check, who may release a booking, full lots, the delete confirmation and that every page renders.
+The tests use a throwaway database (`PARKING_DB_PATH`) and cover password hashing and the upgrade of old plain-text passwords, the reset check, who may release a booking, full lots, the delete confirmation, that every page renders, the lookup indexes, the cost rule, history filters and each JSON endpoint.
 
 ## Interface
 
@@ -68,7 +83,7 @@ Vehicle-Parking-App-v1/
   app.py              # Flask app + all routes
   models/database.py  # schema helpers
   templates/          # Jinja2 pages
-  static/             # CSS + generated chart PNGs
+  static/             # CSS and images
   data/parking.db     # SQLite (gitignored)
   .env                # SECRET_KEY (gitignored)
 ```
